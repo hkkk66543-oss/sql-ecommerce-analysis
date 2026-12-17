@@ -136,8 +136,9 @@ WHERE customer_unique_id IS NOT NULL
 /* =========================================================
    2. 创建 RFM 打分表
 
-   R 分数：按最近购买时间五等分
-   M 分数：按累计消费金额五等分
+   R 分数：距上次下单 90、180、270、365 天为固定边界（含上界）。
+   M 分数：累计商品金额 40、70、110、180 巴西雷亚尔为固定边界（含下界，不含运费）。
+   阈值参考历史分布制定，刷新时不重新估计；不是已验证的未来复购预测阈值。
 
    F 分数采用业务阈值，而不是五等分：
    你的平台 97% 用户只购买 1 次，直接使用 NTILE 会把相同购买
@@ -164,10 +165,14 @@ SELECT
     avg_order_value,
     avg_review_score,
 
-    /* 最近购买越近，R 分数越高 */
-    NTILE(5) OVER (
-        ORDER BY recency_days DESC
-    ) AS r_score,
+    /* 最近购买越近，R 分数越高；相同天数始终同分 */
+    CASE
+        WHEN recency_days <= 90 THEN 5
+        WHEN recency_days <= 180 THEN 4
+        WHEN recency_days <= 270 THEN 3
+        WHEN recency_days <= 365 THEN 2
+        ELSE 1
+    END AS r_score,
 
     /* 购买频次业务打分 */
     CASE
@@ -178,10 +183,14 @@ SELECT
         ELSE 1
     END AS f_score,
 
-    /* 累计消费金额越高，M 分数越高 */
-    NTILE(5) OVER (
-        ORDER BY monetary ASC
-    ) AS m_score
+    /* 累计消费金额越高，M 分数越高；相同金额始终同分 */
+    CASE
+        WHEN monetary < 40 THEN 1
+        WHEN monetary < 70 THEN 2
+        WHEN monetary < 110 THEN 3
+        WHEN monetary < 180 THEN 4
+        ELSE 5
+    END AS m_score
 
 FROM dws_user_rfm_raw;
 
